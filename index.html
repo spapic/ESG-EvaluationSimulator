@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="hr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>VO ESG EMI – Interna evaluacija (1.1–5.5), 10 evaluatora</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    body { margin: 20px; line-height: 1.35; }
+    h1 { margin: 0 0 6px; font-size: 20px; }
+    .sub { margin: 0 0 14px; color:#444; }
+    .card { border: 1px solid #ddd; border-radius: 14px; padding: 14px; }
+    .toolbar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin: 10px 0 12px; }
+    button { padding: 9px 12px; border-radius: 10px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+    button:hover { background:#f6f6f6; }
+    .hint { color:#444; font-size: 13px; }
+    .pill { display:inline-block; padding: 2px 10px; border-radius: 999px; border: 1px solid #ddd; font-size: 12px; }
+    .pill.bad { border-color:#e6b8b8; background:#fff3f3; }
+    .pill.ok  { border-color:#cfe3c9; background:#f5fff3; }
+
+    .table-wrap { overflow:auto; border:1px solid #eee; border-radius: 12px; }
+    table { border-collapse: collapse; width: 100%; min-width: 1500px; }
+    th, td { border-bottom: 1px solid #eee; padding: 10px 8px; vertical-align: top; }
+    th { position: sticky; top: 0; background: #fafafa; z-index: 2; text-align: left; font-size: 12px; color:#333; }
+    td { font-size: 13px; }
+
+    /* --- Disagreement flags (Δmax) --- */
+    tr.flag { outline: 2px solid #f0c36d; outline-offset: -2px; background: #fffaf0; }
+    tr.critical { outline: 2px solid #e6b8b8; outline-offset: -2px; background: #fff3f3; }
+	
+    .section-row td{
+      background:#fbfbfb;
+      font-weight:700;
+      color:#222;
+      position: sticky;
+      top: 38px; /* below header */
+      z-index: 1;
+      border-bottom: 1px solid #e9e9e9;
+    }
+
+    .std-code { font-weight: 700; white-space: nowrap; }
+    .std-text { color:#444; font-size: 12px; margin-top: 4px; max-width: 620px; }
+    input[type="number"]{
+      width: 86px; padding: 7px 8px; border: 1px solid #ccc; border-radius: 10px; font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    .out { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .muted { color:#666; font-size: 12px; }
+
+    .row2 { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+    .panel { border: 1px solid #eee; border-radius: 12px; padding: 12px; }
+    .panel h2 { margin: 0 0 8px; font-size: 14px; }
+    .kv { display:grid; grid-template-columns: 1fr auto; gap: 8px 14px; font-size: 13px; }
+    .kv div:nth-child(even){ font-variant-numeric: tabular-nums; }
+
+    .bias-wrap { overflow:auto; border:1px solid #eee; border-radius: 12px; }
+    .bias-table { border-collapse: collapse; width: 100%; min-width: 700px; }
+    .bias-table th, .bias-table td { border-bottom:1px solid #eee; padding:8px; }
+    .bias-table th { background:#fafafa; position: sticky; top: 0; z-index: 1; text-align:left; font-size:12px; }
+    .bias-table td { font-size:13px; font-variant-numeric: tabular-nums; }
+    @media (max-width: 980px){ .row2 { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <h1>VO ESG EMI – interna evaluacija kvalitete (1.1–5.5)</h1>
+  <p class="sub">
+    Unesi ocjene <strong>1–4</strong>. Prazno ili <strong>0</strong> se ignorira (0 ne ulazi u izračun).
+    Decimale su dopuštene (npr. 3.5). Do <strong>10 evaluatora</strong>.
+  </p>
+
+  <div class="card">
+<div class="toolbar">
+  <button id="fillExample">Popuni primjer (random)</button>
+  <button id="clearAll">Očisti sve</button>
+  <button id="exportJson">Export JSON</button>
+	<label class="hint" style="display:inline-flex; gap:8px; align-items:center;">
+		Import JSON
+	<input id="importJson" type="file" accept="application/json" multiple />
+	</label>
+  <span class="hint">
+    Prag nesklada (Δmax = Max − Min):
+    <select id="deltaThreshold">
+      <option value="1.0" selected>1.0 (flag)</option>
+      <option value="1.5">1.5 (soft flag)</option>
+      <option value="2.0">2.0 (critical)</option>
+    </select>
+  </span>
+
+  <span class="hint">Sustav označi standard kad je Δmax veći od praga.</span>
+</div>
+    <div class="table-wrap">
+      <table id="tbl">
+        <thead id="thead"></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="row2">
+      <div class="panel">
+        <h2>Sažetak (preko svih standarda)</h2>
+        <div class="kv" id="overall"></div>
+        <div class="muted" style="margin-top:8px;">
+          “Overall mean” je prosjek svih unesenih ocjena (svaka ocjena je jedna jedinica analize).
+          Ako želiš “prosjek standarda” (svaki standard jednako), dodam odmah.
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Evaluator bias (leniency / severity)</h2>
+		<div class="muted" style="margin-bottom:8px;">
+			Računa se preko svih standarda za svakog evaluatora: <strong>n</strong>, <strong>mean</strong>, <strong>SD</strong> i <strong>z-Mean</strong>.
+			Prag (heuristički): |z| &lt; 0.5 ≈ neutralno, 0.5–1 umjereno odstupanje, &gt;1 izraženo odstupanje.
+		</div>
+
+        <div class="bias-wrap">
+          <table class="bias-table" id="biasTbl">
+            <thead>
+              <tr>
+                <th>Evaluator</th>
+                <th>n</th>
+                <th>Mean</th>
+                <th>SD</th>
+                <th>Min/Max</th>
+                <th>z-Mean vs overall</th>
+              </tr>
+            </thead>
+            <tbody id="biasBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:12px;">
+      <h2>Legenda interpretacije SD (heuristički)</h2>
+      <div class="kv">
+        <div>SD ≤ 0.35</div><div><span class="pill ok">visok konsenzus</span></div>
+        <div>0.35 &lt; SD ≤ 0.75</div><div><span class="pill">srednji konsenzus</span></div>
+        <div>SD &gt; 0.75</div><div><span class="pill bad">nizak konsenzus</span></div>
+      </div>
+    </div>
+  </div>
+<div class="panel" style="margin-top:12px;" id="helpPanel">
+  <h2>Objašnjenja metrika (što znači koji broj?)</h2>
+  <div class="muted" style="margin-bottom:8px;">
+    Ove definicije služe kao brzi “reading guide” za interpretaciju EMI rezultata i evaluator bias tablice.
+  </div>
+
+  <div class="kv" id="metricHelp"></div>
+
+  <div class="muted" style="margin-top:10px;">
+    Napomena: “z-Mean vs overall” je indikator odstupanja evaluatora od grupe (leniency/severity), nije automatska presuda.
+  </div>
+</div>
+<script>
+  // ============
+  // Your VO internal standards (as seen in the screenshots)
+  // ============
+  const STANDARDS = [
+    // Section: Governance & institutional QA
+    { section: "Upravljanje i osiguravanje kvalitete ustanove", code:"1.1 (VO)",
+      text:"Misija visokog učilišta usmjerava proces operativnog planiranja i razvoj procesa osiguravanja kvalitete." },
+    { section: "Upravljanje i osiguravanje kvalitete ustanove", code:"1.2 (VO)",
+      text:"Visoko učilište definiralo je unutarnji ustroj i procese kojima se odgovorno, učinkovito i djelotvorno upravlja te su u procese odlučivanja uključeni dionici visokog učilišta." },
+    { section: "Upravljanje i osiguravanje kvalitete ustanove", code:"1.3 (VO)",
+      text:"Visoko učilište osigurava prikupljanje, analizu i korištenje informacija relevantnih za učinkovito upravljanje svim aktivnostima te objavljuje informacije o svom radu." },
+    { section: "Upravljanje i osiguravanje kvalitete ustanove", code:"1.4 (VO)",
+      text:"Visoko učilište podupire etičnost i transparentnost rada, akademski integritet i slobode te sprječava sve oblike neetičnog ponašanja, netoleranciju i diskriminaciju." },
+    { section: "Upravljanje i osiguravanje kvalitete ustanove", code:"1.5 (VO)",
+      text:"Sustav osiguravanja kvalitete periodički se unapređuje i revidira temeljem rezultata provedbe redovnih postupaka unutarnjeg i vanjskog osiguravanja kvalitete." },
+
+    // Section: Programmes, learning & teaching
+    { section: "Programi, učenje i poučavanje", code:"2.1 (VO)",
+      text:"Predviđeni ishodi učenja studijskog programa u skladu su s kompetencijama koje student treba steći završetkom studija i odgovaraju razini HKO-a." },
+    { section: "Programi, učenje i poučavanje", code:"2.2 (VO)",
+      text:"Visoko učilište ima uspostavljene procese za planiranje i razvoj novih te praćenje i periodičku reviziju postojećih studijskih programa. Time se osigurava suvremenost programa i usklađenost sadržaja studijskih programa s najnovijim znanstvenim/umjetničkim/stručnim spoznajama." },
+    { section: "Programi, učenje i poučavanje", code:"2.3 (VO)",
+      text:"Studentska je praksa sastavni dio studijskih programa, gdje je to primjenjivo." },
+    { section: "Programi, učenje i poučavanje", code:"2.4 (VO)",
+      text:"Osiguravanje kvalitete programa cjeloživotnog učenja dio je unutarnjeg sustava osiguravanja kvalitete visokog učilišta. Time se osigurava suvremenost tih programa i njihova usklađenost s aktualnim društvenim potrebama." },
+
+    { section: "Programi, učenje i poučavanje", code:"3.1 (VO)",
+      text:"Učenje i poučavanje usmjereni su na studenta i osiguravaju postizanje svih predviđenih ishoda učenja." },
+    { section: "Programi, učenje i poučavanje", code:"3.2 (VO)",
+      text:"Vrednovanje i ocjenjivanje objektivno je i dosljedno te osigurava postizanje svih predviđenih ishoda učenja." },
+    { section: "Programi, učenje i poučavanje", code:"3.3 (VO)",
+      text:"Uvjeti upisa i napredovanja studenata, priznavanja i certificiranja jasni su, javno objavljeni i dosljedno se primjenjuju." },
+    { section: "Programi, učenje i poučavanje", code:"3.4 (VO)",
+      text:"Visoko učilište osigurava dostatne i lako dostupne resurse za podršku studentima." },
+    { section: "Programi, učenje i poučavanje", code:"3.5 (VO)",
+      text:"Visoko učilište osigurava povoljne uvjete i podršku studentima koji se uključuju u programe međunarodne odlazne i dolazne mobilnosti." },
+
+    // Section: Teachers, lecturers & resources
+    { section: "Nastavnici, predavači i resursi", code:"4.1 (VO)",
+      text:"Visoko učilište osigurava odgovarajuće nastavničke kapacitete." },
+    { section: "Nastavnici, predavači i resursi", code:"4.2 (VO)",
+      text:"Zapošljavanje, napredovanje i izbor nastavnika temelje se na objektivnim i transparentnim postupcima koji uključuju vrednovanje izvrsnosti." },
+    { section: "Nastavnici, predavači i resursi", code:"4.3 (VO)",
+      text:"Visoko učilište osigurava podršku nastavnicima u njihovu profesionalnom razvoju." },
+    { section: "Nastavnici, predavači i resursi", code:"4.4 (VO)",
+      text:"Prostor, oprema i cjelokupna infrastruktura odgovarajući su za obavljanje nastavne, znanstvene/umjetničke i stručne djelatnosti." },
+    { section: "Nastavnici, predavači i resursi", code:"4.5 (VO)",
+      text:"Knjižnica i njezina opremljenost te pristup dodatnim sadržajima osiguravaju dostupnost literature i knjižničnih usluga za potrebe kvalitetna studiranja i kvalitetne znanstveno-nastavne/umjetničko-nastavne djelatnosti." },
+    { section: "Nastavnici, predavači i resursi", code:"4.6 (VO)",
+      text:"Visoko učilište osigurava potrebna financijska sredstva za obavljanje nastavne, znanstvene i stručne djelatnosti." },
+
+    // Section: Scientific/artistic/professional activity
+    { section: "Znanstvena, umjetnička i stručna djelatnost", code:"5.1 (VO)",
+      text:"Visoko učilište prepoznatljivo je po znanstveno-istraživačkim i/ili umjetničkim postignućima u svim znanstvenim poljima u kojima izvodi studije." },
+    { section: "Znanstvena, umjetnička i stručna djelatnost", code:"5.2 (VO)",
+      text:"Visoko učilište prepoznatljivo je po stručnim postignućima u svim poljima u kojima izvodi stručne studije." },
+    { section: "Znanstvena, umjetnička i stručna djelatnost", code:"5.3 (VO)",
+      text:"Visoko učilište utječe znanstvenim i/ili umjetničkim radom svojih nastavnika na gospodarstvo i društvo u cjelini." },
+    { section: "Znanstvena, umjetnička i stručna djelatnost", code:"5.4 (VO)",
+      text:"Doktorski studiji visokog učilišta usklađeni su sa strateškim programom visokog učilišta, suvremenim znanstvenim/umjetničkim dostignućima, standardima struke i međunarodno prihvaćenim standardima kvalitete doktorskog obrazovanja, gdje je to primjenjivo." },
+    { section: "Znanstvena, umjetnička i stručna djelatnost", code:"5.5 (VO)",
+      text:"Visoko učilište u svojim aktivnostima, procesima i aktima primjenjuje načela otvorene znanosti." },
+  ];
+
+  const N_EVAL = 10;
+
+  // ---------- Stats helpers ----------
+  const isNum = (x) => Number.isFinite(x);
+  const clamp = (x,a,b) => Math.max(a, Math.min(b, x));
+
+  function mean(arr){ return arr.reduce((a,b)=>a+b,0) / arr.length; }
+
+  function median(arr){
+    const a = [...arr].sort((x,y)=>x-y);
+    const n = a.length;
+    const mid = Math.floor(n/2);
+    return (n%2) ? a[mid] : (a[mid-1]+a[mid])/2;
+  }
+
+  function sampleVariance(arr){
+    const n = arr.length;
+    if (n < 2) return NaN;
+    const m = mean(arr);
+    const ss = arr.reduce((acc,x)=>acc+(x-m)**2,0);
+    return ss/(n-1);
+  }
+
+  function sampleStd(arr){
+    const v = sampleVariance(arr);
+    return isNum(v) ? Math.sqrt(v) : NaN;
+  }
+
+  function ci95(m, sd, n){
+    if (!isNum(sd) || n < 2) return { lo: NaN, hi: NaN, se: NaN };
+    const se = sd / Math.sqrt(n);
+    const z = 1.96; // normal approx
+    return { lo: m - z*se, hi: m + z*se, se };
+  }
+
+  function consensusClass(sd){
+    if (!isNum(sd)) return { label:"N/A", cls:"pill" };
+    if (sd <= 0.35) return { label:"visok", cls:"pill ok" };
+    if (sd <= 0.75) return { label:"srednji", cls:"pill" };
+    return { label:"nizak", cls:"pill bad" };
+  }
+
+  function fmt(x, d=2){ return isNum(x) ? x.toFixed(d) : "—"; }
+
+  // ---------- Build table ----------
+  const thead = document.getElementById("thead");
+  const tbody = document.getElementById("tbody");
+  const overallDiv = document.getElementById("overall");
+  const deltaThresholdSel = document.getElementById("deltaThreshold");
+deltaThresholdSel.addEventListener("change", update);
+
+  const biasBody = document.getElementById("biasBody");
+const metricHelpDiv = document.getElementById("metricHelp");
+
+// Short, practical explanations (Croatian) for the UI
+const METRIC_HELP = [
+  ["n", "Broj valjanih ocjena za standard/evaluatora. Prazno i 0 se ignorira. Ako je n < 2, SD/Var/CI nisu stabilni."],
+  ["Mean (EMI)", "Prosjek unesenih ocjena. Glavna “razina implementacije” za taj standard (ili prosječna strogoća evaluatora)."],
+  ["Median", "Srednja vrijednost nakon sortiranja. Robusnija od prosjeka kad postoje ekstremi."],
+  ["Min/Max", "Najniža i najviša ocjena. Brzo pokazuje raspon procjena i moguće ekstreme."],
+  ["Range", "Max − Min. Veći range znači veće neslaganje ili heterogenost dokaza."],
+  ["Sample Variance (Var)", "Mjera raspršenosti oko prosjeka (kvadrat SD). Veća varijanca = veća neusklađenost u procjenama."],
+  ["Sample SD", "Standardna devijacija (√Var). Ključna za ‘konsenzus’: mala SD → evaluatori se slažu; velika SD → neslaganje."],
+  ["SE (Std. Error)", "Procjena nesigurnosti prosjeka: SD / √n. Manji SE znači precizniji prosjek (više valjanih ocjena ili veći konsenzus)."],
+  ["95% CI", "Interval pouzdanosti prosjeka (aproksimacija): Mean ± 1.96×SE. Širi CI → veća nesigurnost procjene."],
+  ["Consensus", "Heuristička oznaka na temelju SD (visok/srednji/nizak). Pomaže brzom čitanju, ali nije zamjena za uvid u dokaze."],
+  ["z-Mean vs overall", "Koliko je prosjek evaluatora udaljen od ukupnog prosjeka (u jedinicama ukupne SD). + znači blaži (lenient), − znači stroži (severe)."]
+];
+// ---------- Export / Import (offline collaboration) ----------
+const exportBtn = document.getElementById("exportJson");
+const importInp = document.getElementById("importJson");
+
+// Identify the evaluator who is filling this local file (optional but useful)
+function getLocalEvaluatorId() {
+  let id = localStorage.getItem("emi_evaluator_id");
+  if (!id) {
+    id = prompt("Evaluator ID (e.g., E1, Ivan-1, etc.)", "E1") || "E1";
+    localStorage.setItem("emi_evaluator_id", id);
+  }
+  return id;
+}
+
+// Collect current scores (including blanks/0 as null so merge can reason about them)
+function collectAllScores() {
+  const data = {
+    schema: "EMI-VO-1.0",
+    evaluatorId: getLocalEvaluatorId(),
+    exportedAt: new Date().toISOString(),
+    standardsCount: STANDARDS.length,
+    evaluatorsCount: N_EVAL,
+    // matrix: [standardIndex][evaluatorIndex] = number | null
+    matrix: []
+  };
+
+  for (let i = 0; i < STANDARDS.length; i++) {
+    const row = [];
+    for (let j = 0; j < N_EVAL; j++) {
+      const raw = inputs[i][j].value;
+      if (raw === "") { row.push(null); continue; }
+      const x = Number(raw);
+      if (!Number.isFinite(x)) { row.push(null); continue; }
+      row.push(x); // keep as number (can be 0 too)
+    }
+    data.matrix.push(row);
+  }
+  return data;
+}
+
+// Apply imported scores into the current table
+// mergeMode: "overwrite" (import replaces existing non-empty) or "fillBlanks" (only fill empty cells)
+function applyImportedScores(payload, mergeMode = "overwrite") {
+  if (!payload || !Array.isArray(payload.matrix)) {
+    alert("Invalid JSON: missing matrix.");
+    return;
+  }
+  if (payload.matrix.length !== STANDARDS.length) {
+    alert(`Matrix size mismatch. Expected ${STANDARDS.length} standards, got ${payload.matrix.length}.`);
+    return;
+  }
+
+  for (let i = 0; i < STANDARDS.length; i++) {
+    const row = payload.matrix[i];
+    if (!Array.isArray(row) || row.length !== N_EVAL) {
+      alert(`Row size mismatch at standard ${i}. Expected ${N_EVAL} entries.`);
+      return;
+    }
+
+    for (let j = 0; j < N_EVAL; j++) {
+      const val = row[j];
+
+      // treat null/undefined as "no value"
+      if (val === null || val === undefined) continue;
+
+      // optional: clamp to 0..4
+      const x = Math.max(0, Math.min(4, Number(val)));
+      if (!Number.isFinite(x)) continue;
+
+      const current = inputs[i][j].value;
+
+      if (mergeMode === "fillBlanks") {
+        if (current === "" || Number(current) === 0) {
+          inputs[i][j].value = String(x);
+        }
+      } else {
+        // overwrite
+        inputs[i][j].value = String(x);
+      }
+    }
+  }
+}
+
+// Export as downloadable JSON file
+function downloadJson(obj) {
+  const pretty = JSON.stringify(obj, null, 2);
+  const blob = new Blob([pretty], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  const id = obj.evaluatorId || "E";
+  const ts = (obj.exportedAt || new Date().toISOString()).replaceAll(":", "-");
+  a.href = url;
+  a.download = `EMI_${id}_${ts}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+
+  URL.revokeObjectURL(url);
+}
+
+exportBtn.addEventListener("click", () => {
+  const payload = collectAllScores();
+  downloadJson(payload);
+});
+
+// Import handler: can import multiple files and merge them
+importInp.addEventListener("change", async (ev) => {
+  const files = Array.from(ev.target.files || []);
+  if (!files.length) return;
+
+  // choose merge mode
+  const mode = confirm("OK = Overwrite existing cells with imported values.\nCancel = Fill blanks only.")
+    ? "overwrite"
+    : "fillBlanks";
+
+  for (const f of files) {
+    try {
+      const txt = await f.text();
+      const payload = JSON.parse(txt);
+      applyImportedScores(payload, mode);
+    } catch (e) {
+      alert(`Failed to import ${f.name}: ${e.message || e}`);
+    }
+  }
+
+  // refresh computed stats
+  update();
+
+  // reset input so same file can be selected again if needed
+  ev.target.value = "";
+});
+
+function renderMetricHelp(){
+  if (!metricHelpDiv) return;
+  metricHelpDiv.innerHTML = METRIC_HELP
+    .map(([k,v]) => `<div><strong>${k}</strong></div><div>${v}</div>`)
+    .join("");
+}
+renderMetricHelp();
+
+  // Header
+  let h = `<tr>
+    <th style="min-width:680px;">Standard</th>`;
+  for (let j=1; j<=N_EVAL; j++){
+    h += `<th>Eval ${j}<div class="muted">1–4 (0=ignore)</div></th>`;
+  }
+  h += `
+    <th>n</th>
+    <th>Mean (EMI)</th>
+    <th>Median</th>
+    <th>Min/Max</th>
+    <th>Range</th>
+    <th>Var</th>
+    <th>SD</th>
+    <th>SE</th>
+    <th>95% CI</th>
+    <th>Consensus</th>
+  </tr>`;
+  thead.innerHTML = h;
+
+  // Body rows with inputs
+  const inputs = {}; // inputs[stdIndex][evalIndex] = element
+  let lastSection = null;
+
+  STANDARDS.forEach((s, i) => {
+    inputs[i] = [];
+
+    if (s.section !== lastSection){
+      tbody.insertAdjacentHTML("beforeend",
+        `<tr class="section-row"><td colspan="${1 + N_EVAL + 11}">${s.section}</td></tr>`
+      );
+      lastSection = s.section;
+    }
+
+    let row = `<tr>
+      <td>
+        <div class="std-code">${s.code}</div>
+        <div class="std-text">${s.text}</div>
+      </td>`;
+
+    for (let j=0; j<N_EVAL; j++){
+      row += `<td><input data-i="${i}" data-j="${j}" type="number" min="0" max="4" step="0.1" placeholder=""/></td>`;
+    }
+
+    row += `
+      <td class="out" id="n-${i}">—</td>
+      <td class="out" id="mean-${i}">—</td>
+      <td class="out" id="med-${i}">—</td>
+      <td class="out" id="minmax-${i}">—</td>
+      <td class="out" id="range-${i}">—</td>
+      <td class="out" id="var-${i}">—</td>
+      <td class="out" id="sd-${i}">—</td>
+      <td class="out" id="se-${i}">—</td>
+      <td class="out" id="ci-${i}">—</td>
+      <td class="out" id="cons-${i}">—</td>
+    </tr>`;
+    tbody.insertAdjacentHTML("beforeend", row);
+  });
+
+  // Wire inputs
+  document.querySelectorAll('input[type="number"]').forEach(inp => {
+    const i = Number(inp.dataset.i);
+    const j = Number(inp.dataset.j);
+    inputs[i][j] = inp;
+    inp.addEventListener("input", update);
+  });
+
+  // Value extraction per standard (ignore blanks and zeros)
+  function getValuesForStandard(i){
+    const vals = [];
+    for (let j=0; j<N_EVAL; j++){
+      const raw = inputs[i][j].value;
+      if (raw === "") continue;
+      const x = Number(raw);
+      if (!isNum(x)) continue;
+      if (x <= 0) continue;        // IMPORTANT: ignore zero and negatives
+      vals.push(clamp(x, 0, 4));    // clamp
+    }
+    return vals;
+  }
+
+  // Value extraction per evaluator (across all standards)
+  function getValuesForEvaluator(j){
+    const vals = [];
+    for (let i=0; i<STANDARDS.length; i++){
+      const raw = inputs[i][j].value;
+      if (raw === "") continue;
+      const x = Number(raw);
+      if (!isNum(x)) continue;
+      if (x <= 0) continue;        // ignore zero and negatives
+      vals.push(clamp(x, 0, 4));
+    }
+    return vals;
+  }
+
+  function setText(id, text){ document.getElementById(id).textContent = text; }
+
+  function update(){
+    // Overall list of all valid scores (across all standards/evaluators)
+    let allVals = [];
+
+    // Per-standard stats
+    for (let i=0; i<STANDARDS.length; i++){
+      const vals = getValuesForStandard(i);
+      allVals = allVals.concat(vals);
+
+      const n = vals.length;
+      const m = (n>0) ? mean(vals) : NaN;
+      const med = (n>0) ? median(vals) : NaN;
+	  
+      const thr = Number(deltaThresholdSel.value);
+// Flag outlier evaluator inputs for this standard (relative to median)
+if (isNum(med)) {
+  for (let j = 0; j < N_EVAL; j++) {
+    const inp = inputs[i][j];
+    const raw = inp.value;
+
+    // reset styles
+    inp.style.borderColor = "";
+    inp.style.background = "";
+
+    if (raw === "") continue;
+    const x = Number(raw);
+    if (!isNum(x) || x <= 0) continue;
+
+    // outlier rule: |x - median| > thr/2  (tune if desired)
+    if (Math.abs(x - med) > thr / 2) {
+      inp.style.borderColor = "#e6b8b8";
+      inp.style.background = "#fff3f3";
+    }
+  }
+}
+
+      const mn = (n>0) ? Math.min(...vals) : NaN;
+      const mx = (n>0) ? Math.max(...vals) : NaN;
+      const rng = (n>0) ? (mx - mn) : NaN;
+	  // Δmax-based disagreement flag (WSC-style)
+const rowEl = document.getElementById(`mean-${i}`).closest("tr");
+
+// reset previous flags
+rowEl.classList.remove("flag", "critical");
+
+// apply flags
+if (isNum(rng) && rng > thr) {
+  // if it exceeds by a lot, mark critical
+  if (rng > Math.max(1.5, thr + 0.5)) rowEl.classList.add("critical");
+  else rowEl.classList.add("flag");
+}
+
+      const v = sampleVariance(vals);
+      const sd = sampleStd(vals);
+      const ci = ci95(m, sd, n);
+      const cons = consensusClass(sd);
+
+      setText(`n-${i}`, n ? String(n) : "—");
+      setText(`mean-${i}`, fmt(m,2));
+      setText(`med-${i}`, fmt(med,2));
+      setText(`minmax-${i}`, n ? `${fmt(mn,2)}/${fmt(mx,2)}` : "—");
+      setText(`range-${i}`, fmt(rng,2));
+      setText(`var-${i}`, fmt(v,4));
+      setText(`sd-${i}`, fmt(sd,4));
+      setText(`se-${i}`, fmt(ci.se,4));
+      setText(`ci-${i}`, (isNum(ci.lo) && isNum(ci.hi)) ? `${fmt(ci.lo,2)}–${fmt(ci.hi,2)}` : "—");
+
+      const consCell = document.getElementById(`cons-${i}`);
+      if (n < 2){
+        consCell.innerHTML = `<span class="pill">N/A</span>`;
+      } else {
+        consCell.innerHTML = `<span class="${cons.cls}">${cons.label}</span>`;
+      }
+    }
+
+    // Overall stats
+    const nAll = allVals.length;
+    const mAll = (nAll>0) ? mean(allVals) : NaN;
+    const medAll = (nAll>0) ? median(allVals) : NaN;
+    const mnAll = (nAll>0) ? Math.min(...allVals) : NaN;
+    const mxAll = (nAll>0) ? Math.max(...allVals) : NaN;
+    const rngAll = (nAll>0) ? (mxAll - mnAll) : NaN;
+    const vAll = sampleVariance(allVals);
+    const sdAll = sampleStd(allVals);
+    const ciAll = ci95(mAll, sdAll, nAll);
+
+    overallDiv.innerHTML = `
+      <div>Total valid scores</div><div>${nAll ? nAll : "—"}</div>
+      <div>Overall mean</div><div><strong>${fmt(mAll,2)}</strong></div>
+      <div>Overall median</div><div>${fmt(medAll,2)}</div>
+      <div>Min / Max</div><div>${nAll ? `${fmt(mnAll,2)} / ${fmt(mxAll,2)}` : "—"}</div>
+      <div>Range</div><div>${fmt(rngAll,2)}</div>
+      <div>Sample variance</div><div>${fmt(vAll,4)}</div>
+      <div>Sample SD</div><div>${fmt(sdAll,4)}</div>
+      <div>Std. error</div><div>${fmt(ciAll.se,4)}</div>
+      <div>95% CI</div><div>${(isNum(ciAll.lo)&&isNum(ciAll.hi)) ? `${fmt(ciAll.lo,2)}–${fmt(ciAll.hi,2)}` : "—"}</div>
+    `;
+
+    // Evaluator bias table
+    // zMean = (evaluatorMean - overallMean) / overallSD  (if overallSD exists)
+    biasBody.innerHTML = "";
+    for (let j=0; j<N_EVAL; j++){
+      const valsE = getValuesForEvaluator(j);
+      const nE = valsE.length;
+      const mE = (nE>0) ? mean(valsE) : NaN;
+      const sdE = sampleStd(valsE);
+      const mnE = (nE>0) ? Math.min(...valsE) : NaN;
+      const mxE = (nE>0) ? Math.max(...valsE) : NaN;
+
+      let z = NaN;
+      if (isNum(mE) && isNum(mAll) && isNum(sdAll) && sdAll > 0){
+        z = (mE - mAll) / sdAll;
+      }
+
+      const zStr = isNum(z) ? z.toFixed(2) : "—";
+      let zHint = "";
+		if (isNum(z)){
+		const az = Math.abs(z);
+		if (az < 0.50) zHint = " (neutral)";
+		else if (az < 1.00) zHint = (z > 0 ? " (mildly lenient)" : " (mildly severe)");
+		else zHint = (z > 0 ? " (lenient)" : " (severe)");
+		}
+
+
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>Eval ${j+1}</td>
+        <td>${nE ? nE : "—"}</td>
+        <td>${fmt(mE,2)}</td>
+        <td>${fmt(sdE,4)}</td>
+        <td>${nE ? `${fmt(mnE,2)}/${fmt(mxE,2)}` : "—"}</td>
+        <td>${zStr}${zHint}</td>
+      `;
+      biasBody.appendChild(tr);
+    }
+  }
+
+  // Demo filler
+function randScore(){
+  // Distribucija koja imitira realnu evaluaciju (više 3 i 4)
+  const r = Math.random();
+  let x;
+
+  if (r < 0.10) {
+    // slabiji standardi
+    x = 1.5 + Math.random()*0.7;
+  } 
+  else if (r < 0.75) {
+    // tipični standardi
+    x = 2.8 + Math.random()*0.9;
+  } 
+  else {
+    // jaki standardi
+    x = 3.5 + Math.random()*0.5;
+  }
+
+  // zaokruživanje na 1 decimalu
+  return (Math.round(x*10)/10).toString();
+}
+
+  document.getElementById("fillExample").addEventListener("click", () => {
+    for (let i=0; i<STANDARDS.length; i++){
+      for (let j=0; j<N_EVAL; j++){
+        inputs[i][j].value = randScore();
+      }
+    }
+    update();
+  });
+
+  document.getElementById("clearAll").addEventListener("click", () => {
+    for (let i=0; i<STANDARDS.length; i++){
+      for (let j=0; j<N_EVAL; j++) inputs[i][j].value = "";
+    }
+    update();
+  });
+
+  update();
+</script>
+</body>
+</html>
